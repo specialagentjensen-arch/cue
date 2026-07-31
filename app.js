@@ -20,25 +20,33 @@
     deferredPrompt: null,
     booked: null,        // the request that was just accepted
     lastRequestId: null, // request being viewed
+    activeTab: null,
+    pendingTabTransition: null,
+    transitionToken: 0,
   };
 
   const TABS = [
-    { id: 'day',    label: 'My day',   glyph: 'myday' },
-    { id: 'map',    label: 'Map',      glyph: 'map' },
-    { id: 'people', label: 'My people', glyph: 'people' },
-    { id: 'record', label: 'My record', glyph: 'record' },
+    { id: 'day',    label: 'My day',    icon: 'calendar-days' },
+    { id: 'map',    label: 'Map',       icon: 'map' },
+    { id: 'people', label: 'My people', icon: 'users' },
+    { id: 'record', label: 'My record', icon: 'clipboard-check' },
   ];
 
   /* ---- tiny helpers ---- */
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function statusBar() {
-    // A faux iOS status bar keeps the phone-frame feel.
-    return `<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;color:var(--ink);padding-bottom:8px">
-      <span>9:41</span>
-      <span style="letter-spacing:2px">● ● ●</span>
-    </div>`;
+  // Selected Lucide icons. Lucide is ISC licensed; see THIRD_PARTY_LICENSES.md.
+  const ICONS = {
+    'calendar-days': '<path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>',
+    map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    'clipboard-check': '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="8" y="2" rx="1"/><path d="m9 14 2 2 4-4"/>',
+    chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  };
+
+  function icon(name, className = '') {
+    return `<svg class="icon ${className}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
   }
 
   function toast(msg) {
@@ -56,7 +64,7 @@
     return `<nav class="tabbar" role="tablist" aria-label="Sections">
       ${TABS.map(
         (t) => `<button class="tab" role="tab" aria-selected="${t.id === active}" data-nav="#${t.id}">
-          <span class="glyph glyph--${t.glyph}" aria-hidden="true"></span>
+          ${icon(t.icon, 'tab__icon')}
           <span>${t.label}</span>
         </button>`
       ).join('')}
@@ -65,9 +73,11 @@
 
   /* Wrap a tab screen: header + scrolling body + tab bar */
   function tabScreen(active, headerHTML, bodyHTML) {
-    return `<div class="screen">
-      <div class="screen__header">${statusBar()}${headerHTML}</div>
-      <div class="screen__body">${bodyHTML}</div>
+    return `<div class="screen screen--tabbed">
+      <div class="screen__page">
+        <div class="screen__header">${headerHTML}</div>
+        <div class="screen__body">${bodyHTML}</div>
+      </div>
       ${tabbar(active)}
     </div>`;
   }
@@ -75,9 +85,9 @@
   /* Wrap a pushed view: back header + body + optional action block (covers tab bar) */
   function pushedScreen(backTo, titles, bodyHTML, actionHTML, amber) {
     return `<div class="screen ${amber ? 'screen--amber' : ''}">
-      <div class="screen__header">${statusBar()}
+      <div class="screen__header">
         <div class="back-header">
-          <button class="back-btn" data-nav="${backTo}" aria-label="Back">‹</button>
+          <button class="back-btn" data-nav="${backTo}" aria-label="Back">${icon('chevronLeft')}</button>
           <div class="back-header__titles"><h2>${titles.title}</h2>${titles.sub ? `<p>${titles.sub}</p>` : ''}</div>
         </div>
       </div>
@@ -270,7 +280,14 @@
       <button class="link" style="margin-top:10px" data-act="preview">Preview</button>
     </div>`;
 
-    const body = `${scoreboard}${writeup}`;
+    const body = `${scoreboard}${writeup}
+      <section class="dev-tools mt-16" aria-labelledby="offline-tools-title">
+        <div>
+          <h3 id="offline-tools-title">Offline cache</h3>
+          <p>Clear saved app files and fetch a clean copy while testing.</p>
+        </div>
+        <button class="btn btn--outline btn--compact" data-act="reset-cache">Reset cache</button>
+      </section>`;
 
     const action = `<div class="receipt" style="border:none;padding:0 0 4px">
         <span class="receipt__text">To: <strong>${esc(a.boss.name)} · ${esc(a.boss.role)}</strong> and your team</span>
@@ -279,10 +296,12 @@
       <button class="btn btn--coral" data-nav="#email">Send recap to ${esc(a.boss.name)} + 1</button>
       <p class="foot-note">${esc(r.syncNote)}</p>`;
 
-    return `<div class="screen">
-      <div class="screen__header">${statusBar()}${header}</div>
-      <div class="screen__body">${body}</div>
-      <div class="screen__action">${action}</div>
+    return `<div class="screen screen--tabbed">
+      <div class="screen__page">
+        <div class="screen__header">${header}</div>
+        <div class="screen__body">${body}</div>
+        <div class="screen__action">${action}</div>
+      </div>
       ${tabbar('record')}
     </div>`;
   }
@@ -547,8 +566,63 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
       case 'schedule': html = viewSchedule(); break;
       default: html = viewDay();
     }
-    app.innerHTML = html;
-    app.querySelector('.screen__body')?.scrollTo(0, 0);
+    const transition = state.pendingTabTransition;
+    state.pendingTabTransition = null;
+
+    if (transition && app.querySelector('.screen')) {
+      renderTabTransition(html, transition);
+    } else {
+      app.innerHTML = html;
+      app.querySelector('.screen__body')?.scrollTo(0, 0);
+    }
+
+    if (TABS.some((tab) => tab.id === route)) state.activeTab = route;
+  }
+
+  function renderTabTransition(html, direction) {
+    const oldScreen = app.querySelector('.screen');
+    const template = document.createElement('template');
+    template.innerHTML = html.trim();
+    const newScreen = template.content.firstElementChild;
+    const oldPage = oldScreen.querySelector('.screen__page');
+    const newPage = newScreen.querySelector('.screen__page');
+    const newTabbar = newScreen.querySelector('.tabbar');
+    const token = ++state.transitionToken;
+    const forward = direction === 'forward';
+
+    if (!oldPage || !newPage || !newTabbar) {
+      app.innerHTML = html;
+      return;
+    }
+
+    newPage.classList.add('page--tab-enter', forward ? 'page--from-right' : 'page--from-left');
+    oldPage.classList.add('page--tab-exit', forward ? 'page--to-left' : 'page--to-right');
+    oldPage.setAttribute('aria-hidden', 'true');
+    oldScreen.querySelector('.tabbar')?.replaceWith(newTabbar);
+    oldScreen.insertBefore(newPage, newTabbar);
+    newPage.querySelector('.screen__body')?.scrollTo(0, 0);
+
+    const selectedTab = newTabbar.querySelector('[aria-selected="true"]');
+    selectedTab?.classList.add('tab--activated');
+    selectedTab?.addEventListener('animationend', () => selectedTab.classList.remove('tab--activated'), { once: true });
+
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      newPage.classList.add('page--tab-active');
+      oldPage.classList.add('page--tab-active');
+    }));
+
+    const finish = () => {
+      if (token !== state.transitionToken) return;
+      newPage.removeEventListener('transitionend', onTransitionEnd);
+      oldPage.remove();
+      newPage.classList.remove('page--tab-enter', 'page--from-right', 'page--from-left', 'page--tab-active');
+    };
+
+    const onTransitionEnd = (event) => {
+      if (event.propertyName === 'transform') finish();
+    };
+    newPage.addEventListener('transitionend', onTransitionEnd);
+    setTimeout(finish, 650);
   }
 
   /* ============================================================
@@ -558,7 +632,21 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
 
   app.addEventListener('click', (e) => {
     const nav = e.target.closest('[data-nav]');
-    if (nav) { go(nav.getAttribute('data-nav')); return; }
+    if (nav) {
+      const target = nav.getAttribute('data-nav');
+      if (nav.classList.contains('tab')) {
+        const nextTab = target.replace(/^#/, '');
+        const currentIndex = TABS.findIndex((tab) => tab.id === state.activeTab);
+        const nextIndex = TABS.findIndex((tab) => tab.id === nextTab);
+        if (currentIndex === nextIndex) {
+          app.querySelector('.screen__body')?.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        state.pendingTabTransition = nextIndex > currentIndex ? 'forward' : 'backward';
+      }
+      go(target);
+      return;
+    }
 
     const el = e.target.closest('[data-act]');
     if (!el) return;
@@ -604,6 +692,7 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
         break;
       }
       case 'install': doInstall(el); break;
+      case 'reset-cache': resetOfflineCache(el); break;
       case 'send-recap':
         toast(`Sent from ${D.attendee.mailProvider}. It’s in your thread — Cue isn’t cc’d.`);
         setTimeout(() => go('record'), 800);
@@ -631,8 +720,29 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
      ============================================================ */
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch((err) => console.warn('SW registration failed', err));
+      navigator.serviceWorker.register('sw.js?v=5').catch((err) => console.warn('SW registration failed', err));
     });
+  }
+
+  async function resetOfflineCache(btn) {
+    btn.disabled = true;
+    btn.textContent = 'Resetting…';
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((key) => key.startsWith('cue-')).map((key) => caches.delete(key)));
+      }
+      const registrations = await navigator.serviceWorker?.getRegistrations?.() || [];
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+      const cleanURL = new URL(location.href);
+      cleanURL.searchParams.set('_cue_reset', Date.now());
+      location.replace(cleanURL);
+    } catch (error) {
+      console.error('Cache reset failed', error);
+      btn.disabled = false;
+      btn.textContent = 'Reset cache';
+      toast('Could not reset the cache. Try browser site settings.');
+    }
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
