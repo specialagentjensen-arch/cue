@@ -16,13 +16,39 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Cue" />
 
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <script>
+    try {
+      const root = document.documentElement;
+      root.dataset.theme = localStorage.getItem('cue-theme') || 'atelier';
+      if (localStorage.getItem('cue-palette-revision') !== 'rich-v1') {
+        localStorage.setItem('cue-theme', 'atelier');
+        localStorage.setItem('cue-client-primary', '#223B67');
+        localStorage.setItem('cue-event-accent', '#B8753B');
+        localStorage.setItem('cue-logo-color', 'imperial-violet');
+        localStorage.setItem('cue-palette-revision', 'rich-v1');
+        root.dataset.theme = 'atelier';
+      }
+      if (root.dataset.theme === 'custom') {
+        root.style.setProperty('--client-primary', localStorage.getItem('cue-client-primary') || '#223B67');
+        root.style.setProperty('--event-accent', localStorage.getItem('cue-event-accent') || '#B8753B');
+      }
+      const logos = {
+        'imperial-violet': ['#6348C6', '#FFFFFF'],
+        'burnished-gold': ['#C08A32', '#211607'],
+        'cinnabar': ['#D64A2F', '#FFFFFF']
+      };
+      const logo = logos[localStorage.getItem('cue-logo-color')] || logos['imperial-violet'];
+      root.style.setProperty('--logo-color', logo[0]);
+      root.style.setProperty('--logo-ink', logo[1]);
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <!-- The whole attendee app renders into #app -->
   <div id="app"></div>
 
-  <script src="data.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="data.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

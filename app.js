@@ -11,6 +11,9 @@
 
   const D = window.CUE;
   const app = document.getElementById('app');
+  function stored(key, fallback) {
+    try { return localStorage.getItem(key) || fallback; } catch (_) { return fallback; }
+  }
 
   /* ---- mutable session state ---- */
   const state = {
@@ -23,6 +26,10 @@
     activeTab: null,
     pendingTabTransition: null,
     transitionToken: 0,
+    theme: document.documentElement.dataset.theme || 'atelier',
+    clientPrimary: stored('cue-client-primary', '#223B67'),
+    eventAccent: stored('cue-event-accent', '#B8753B'),
+    logoColor: stored('cue-logo-color', 'imperial-violet'),
   };
 
   const TABS = [
@@ -43,10 +50,111 @@
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     'clipboard-check': '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="8" y="2" rx="1"/><path d="m9 14 2 2 4-4"/>',
     chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+    palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20h1.65a1.35 1.35 0 0 0 1.05-2.2 1.35 1.35 0 0 1 1.05-2.2H18a4 4 0 0 0 4-4C22 7.2 17.5 2 12 2Z"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
   };
 
   function icon(name, className = '') {
     return `<svg class="icon ${className}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+  }
+
+  const THEMES = [
+    { id: 'atelier', name: 'Ultramarine', note: 'Deep blue · copper', colors: ['#223B67', '#B8753B', '#F2F3F5'], chrome: '#223B67' },
+    { id: 'nocturne', name: 'Obsidian', note: 'Black ink · bronze', colors: ['#111318', '#B08A57', '#E9E3DA'], chrome: '#111318' },
+    { id: 'verdant', name: 'Moss black', note: 'Charcoal moss · brass', colors: ['#29332D', '#A78345', '#F0F1ED'], chrome: '#29332D' },
+    { id: 'plum', name: 'Bordeaux', note: 'Oxblood · antique gold', colors: ['#4A1E2C', '#B28A45', '#F4F0ED'], chrome: '#4A1E2C' },
+  ];
+  const LOGO_COLORS = [
+    { id: 'imperial-violet', name: 'Imperial violet', color: '#6348C6', ink: '#FFFFFF' },
+    { id: 'burnished-gold', name: 'Burnished gold', color: '#C08A32', ink: '#211607' },
+    { id: 'cinnabar', name: 'Cinnabar', color: '#D64A2F', ink: '#FFFFFF' },
+  ];
+
+  function themeButton() {
+    return `<button class="icon-btn" data-act="theme-picker" aria-label="Choose appearance">${icon('palette')}</button>`;
+  }
+
+  function applyTheme(id, persist = true) {
+    const theme = THEMES.find((item) => item.id === id) || THEMES[0];
+    state.theme = theme.id;
+    document.documentElement.dataset.theme = theme.id;
+    document.documentElement.style.removeProperty('--client-primary');
+    document.documentElement.style.removeProperty('--event-accent');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.chrome);
+    if (persist) {
+      try { localStorage.setItem('cue-theme', theme.id); } catch (_) { /* storage may be unavailable */ }
+    }
+  }
+
+  function applyCustomTheme(primary, accent) {
+    state.theme = 'custom';
+    state.clientPrimary = primary;
+    state.eventAccent = accent;
+    document.documentElement.dataset.theme = 'custom';
+    document.documentElement.style.setProperty('--client-primary', primary);
+    document.documentElement.style.setProperty('--event-accent', accent);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', primary);
+    try {
+      localStorage.setItem('cue-theme', 'custom');
+      localStorage.setItem('cue-client-primary', primary);
+      localStorage.setItem('cue-event-accent', accent);
+    } catch (_) { /* storage may be unavailable */ }
+  }
+
+  function applyLogoColor(id, persist = true) {
+    const choice = LOGO_COLORS.find((item) => item.id === id) || LOGO_COLORS[0];
+    state.logoColor = choice.id;
+    document.documentElement.style.setProperty('--logo-color', choice.color);
+    document.documentElement.style.setProperty('--logo-ink', choice.ink);
+    if (persist) {
+      try { localStorage.setItem('cue-logo-color', choice.id); } catch (_) { /* storage may be unavailable */ }
+    }
+  }
+
+  function openThemePicker() {
+    app.querySelector('.theme-layer')?.remove();
+    const options = THEMES.map((theme) => `
+      <button class="theme-option" data-act="set-theme" data-theme="${theme.id}" aria-pressed="${theme.id === state.theme}">
+        <span class="theme-swatch" aria-hidden="true">${theme.colors.map((color) => `<i style="--swatch:${color}"></i>`).join('')}</span>
+        <span class="theme-copy"><strong>${theme.name}</strong><small>${theme.note}</small></span>
+        <span class="theme-check">${theme.id === state.theme ? icon('check') : ''}</span>
+      </button>`).join('');
+    const logoOptions = LOGO_COLORS.map((choice) => `
+      <button class="logo-option" data-act="set-logo-color" data-logo="${choice.id}" aria-pressed="${choice.id === state.logoColor}">
+        <span class="logo-color-dot" style="--logo-preview:${choice.color};--logo-preview-ink:${choice.ink}">c.</span>
+        <span>${choice.name}</span>
+        <span class="theme-check">${choice.id === state.logoColor ? icon('check') : ''}</span>
+      </button>`).join('');
+
+    app.insertAdjacentHTML('beforeend', `<div class="theme-layer">
+      <button class="theme-scrim" data-act="close-theme" aria-label="Close appearance picker"></button>
+      <section class="theme-sheet" role="dialog" aria-modal="true" aria-labelledby="theme-title">
+        <span class="sheet-handle" aria-hidden="true"></span>
+        <div class="theme-sheet__head">
+          <div><span class="eyebrow">Appearance</span><h2 id="theme-title">Choose your atmosphere</h2></div>
+          <button class="sheet-close" data-act="close-theme">Done</button>
+        </div>
+        <div class="theme-options">${options}</div>
+        <div class="brand-builder ${state.theme === 'custom' ? 'brand-builder--active' : ''}">
+          <div class="brand-builder__title"><span class="eyebrow">Client + event</span><p>Build a palette for this event.</p></div>
+          <label class="color-field"><span>Client</span><input type="color" data-brand-color="primary" value="${state.clientPrimary}"></label>
+          <label class="color-field"><span>Event</span><input type="color" data-brand-color="accent" value="${state.eventAccent}"></label>
+          <button class="brand-apply" data-act="apply-custom-theme">${state.theme === 'custom' ? 'Applied' : 'Apply'}</button>
+        </div>
+        <div class="logo-builder">
+          <div><span class="eyebrow">Cue signature</span><p>The mark stays bold, independent of the client palette.</p></div>
+          <div class="logo-options">${logoOptions}</div>
+        </div>
+      </section>
+    </div>`);
+    requestAnimationFrame(() => app.querySelector('.theme-layer')?.classList.add('theme-layer--open'));
+  }
+
+  function closeThemePicker() {
+    const layer = app.querySelector('.theme-layer');
+    if (!layer) return;
+    layer.classList.remove('theme-layer--open');
+    setTimeout(() => layer.remove(), 380);
   }
 
   function toast(msg) {
@@ -106,7 +214,7 @@
         <h1 class="display">${a.day}</h1>
         <p class="status-line">${esc(a.status)}</p>
       </div>
-      <div class="avatar avatar--lg" aria-hidden="true">c.</div>
+      <div class="header-actions">${themeButton()}<div class="avatar avatar--lg" aria-hidden="true">c.</div></div>
     </div>`;
 
     const pending = state.requests.filter((r) => r.status === 'pending');
@@ -153,7 +261,7 @@
         <h1 class="display">Moscone West</h1>
         <p class="status-line">5 stops today · all on your list</p>
       </div>
-      <div class="avatar" aria-hidden="true">${a.initials}</div>
+      <div class="header-actions">${themeButton()}<div class="avatar" aria-hidden="true">${a.initials}</div></div>
     </div>`;
 
     const floorPills = v.floors
@@ -209,7 +317,7 @@
     const a = D.attendee;
     const header = `<div class="header-row">
       <div><h1 class="display">My people</h1><p class="status-line">Who wants your time today</p></div>
-      <div class="avatar" aria-hidden="true">${a.initials}</div>
+      <div class="header-actions">${themeButton()}<div class="avatar" aria-hidden="true">${a.initials}</div></div>
     </div>`;
 
     const pending = state.requests.filter((r) => r.status === 'pending');
@@ -266,6 +374,7 @@
     const header = `<div class="header-row">
       <div><span class="eyebrow" style="color:var(--green-text-2)">${esc(r.eyebrow)}</span>
       <h1 class="display" style="margin-top:6px">${esc(r.headline)}</h1></div>
+      ${themeButton()}
     </div>`;
 
     const scoreRows = r.scores
@@ -693,6 +802,32 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
       }
       case 'install': doInstall(el); break;
       case 'reset-cache': resetOfflineCache(el); break;
+      case 'theme-picker': openThemePicker(); break;
+      case 'close-theme': closeThemePicker(); break;
+      case 'set-theme':
+        applyTheme(el.dataset.theme);
+        closeThemePicker();
+        setTimeout(render, 390);
+        break;
+      case 'apply-custom-theme': {
+        const layer = el.closest('.theme-layer');
+        const primary = layer.querySelector('[data-brand-color="primary"]').value;
+        const accent = layer.querySelector('[data-brand-color="accent"]').value;
+        applyCustomTheme(primary, accent);
+        closeThemePicker();
+        setTimeout(render, 390);
+        break;
+      }
+      case 'set-logo-color': {
+        applyLogoColor(el.dataset.logo);
+        const group = el.closest('.logo-options');
+        group.querySelectorAll('.logo-option').forEach((option) => {
+          const selected = option.dataset.logo === state.logoColor;
+          option.setAttribute('aria-pressed', selected);
+          option.querySelector('.theme-check').innerHTML = selected ? icon('check') : '';
+        });
+        break;
+      }
       case 'send-recap':
         toast(`Sent from ${D.attendee.mailProvider}. It’s in your thread — Cue isn’t cc’d.`);
         setTimeout(() => go('record'), 800);
@@ -720,7 +855,7 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
      ============================================================ */
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=5').catch((err) => console.warn('SW registration failed', err));
+      navigator.serviceWorker.register('sw.js?v=9').catch((err) => console.warn('SW registration failed', err));
     });
   }
 
@@ -765,5 +900,8 @@ Full comparison, quotes from 3 vendors, and my notes are in the attached one-pag
   window.addEventListener('appinstalled', () => toast('Installed. Look for Cue on your home screen.'));
 
   /* ---- boot ---- */
+  if (state.theme === 'custom') applyCustomTheme(state.clientPrimary, state.eventAccent);
+  else applyTheme(state.theme, false);
+  applyLogoColor(state.logoColor, false);
   render();
 })();
